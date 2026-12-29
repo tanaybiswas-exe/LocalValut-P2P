@@ -53,17 +53,29 @@ const p2p = new VaultP2P({
 myPeerIdEl.textContent = p2p.peerId;
 p2p.connectSignaling();
 
+// Smart QR Code: works on Local LAN, Cloudflare Tunnel, and Render
 fetch("/api/info")
   .then((r) => r.json())
   .then((info) => {
-    lanUrlEl.textContent = info.url;
+    const isLocalhost =
+      window.location.hostname === "localhost" ||
+      window.location.hostname === "127.0.0.1";
+    const shareUrl = isLocalhost ? info.url : window.location.origin;
+
+    lanUrlEl.textContent = shareUrl;
+    const qrContainer = document.getElementById("qrcode");
+    qrContainer.innerHTML = "";
     if (window.QRCode) {
-      new QRCode(document.getElementById("qrcode"), {
-        text: info.url,
+      new QRCode(qrContainer, {
+        text: shareUrl,
         width: 180,
         height: 180,
       });
     }
+  })
+  .catch(() => {
+    const shareUrl = window.location.origin;
+    lanUrlEl.textContent = shareUrl;
   });
 
 dropzone.addEventListener("click", () => fileInput.click());
