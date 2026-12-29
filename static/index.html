@@ -3,9 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>LocalVault P2P — Zero-Cloud Encrypted Drop</title>
+  <title>LocalVault P2P v2 — Private Encrypted Drop</title>
+  <link rel="manifest" href="/static/manifest.json" />
+  <meta name="theme-color" content="#22d3ee" />
   <link rel="stylesheet" href="/static/style.css" />
-  <!-- Lightweight QR Code Generator (loaded locally fallback safe) -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 </head>
 <body>
@@ -14,40 +15,46 @@
   <div class="glow glow-2"></div>
 
   <main class="app-container">
-    <!-- Header -->
     <header class="glass header">
       <div class="brand">
         <div class="radar-dot"></div>
         <div>
           <h1>LocalVault <span>P2P</span></h1>
-          <p class="subtitle">Zero-Cloud • E2E Encrypted • Direct WebRTC</p>
+          <p class="subtitle">Private Room • Multi-File • Ephemeral Sync</p>
         </div>
       </div>
-      <div class="status-badge" id="statusBadge">
-        <span class="dot offline"></span>
-        <span id="statusText">Initializing...</span>
+
+      <div class="header-actions">
+        <div class="status-badge" id="statusBadge">
+          <span class="dot offline"></span>
+          <span id="statusText">Initializing...</span>
+        </div>
       </div>
     </header>
 
     <div class="layout">
-      <!-- Left Panel: Connection & QR -->
+      <!-- Left Panel: Room & QR -->
       <section class="glass panel qr-panel">
-        <h2>Connect Device</h2>
-        <p class="muted">Scan with your phone on the same Wi-Fi or Hotspot</p>
-        
+        <h2>Private Room</h2>
+        <div class="room-bar">
+          <input type="text" id="roomInput" maxlength="10" placeholder="ROOM PIN" />
+          <button id="joinRoomBtn">Join</button>
+        </div>
+        <p class="muted">Scan QR to join this exact room</p>
+
         <div class="qr-box">
           <div id="qrcode"></div>
         </div>
 
-        <div class="lan-url" id="lanUrl">Detecting LAN IP...</div>
-        
+        <div class="lan-url" id="lanUrl">Detecting URL...</div>
+
         <div class="peer-box">
           <div class="peer-row">
-            <span>Your ID:</span>
-            <code id="myPeerId">---</code>
+            <span>This Device:</span>
+            <code id="myDeviceName">Detecting...</code>
           </div>
           <div class="peer-row">
-            <span>Connected Peer:</span>
+            <span>Online Peers:</span>
             <code id="connectedPeer">Waiting...</code>
           </div>
         </div>
@@ -55,14 +62,19 @@
 
       <!-- Right Panel: Dropzone & Ephemeral Chat -->
       <section class="right-col">
-        <!-- File Dropzone -->
+        <!-- Multi-File Dropzone -->
         <div class="glass panel">
-          <h2>Encrypted File Drop</h2>
+          <div class="panel-top">
+            <h2>File Drop (Multi-Select)</h2>
+            <button class="chip-btn" id="syncClipboardBtn" title="Send your copied clipboard text">
+              📋 Sync Clipboard
+            </button>
+          </div>
           <div class="dropzone" id="dropzone">
-            <input type="file" id="fileInput" hidden />
+            <input type="file" id="fileInput" multiple hidden />
             <div class="drop-icon">⚡</div>
-            <p><strong>Drag & drop</strong> any file here, or <span class="browse-link">browse</span></p>
-            <small>64KB chunked streaming • AES-GCM 256-bit encrypted</small>
+            <p><strong>Drag & drop</strong> one or more files, or <span class="browse-link">browse</span></p>
+            <small>64KB chunked streaming • Instant image previews</small>
           </div>
 
           <div class="progress-wrap hidden" id="progressWrap">
@@ -78,14 +90,20 @@
           <div class="received-files" id="receivedFiles"></div>
         </div>
 
-        <!-- Ephemeral Chat / Clipboard -->
+        <!-- Ephemeral Chat -->
         <div class="glass panel chat-panel">
-          <h2>Ephemeral Clipboard</h2>
+          <div class="panel-top">
+            <h2>Ephemeral Clipboard</h2>
+            <label class="burn-toggle" title="Receiver message vanishes 5s after viewing/copying">
+              <input type="checkbox" id="burnToggle" />
+              <span>🔥 Burn (5s)</span>
+            </label>
+          </div>
           <div class="chat-messages" id="chatMessages">
-            <div class="msg system">Messages vanish when you close this tab.</div>
+            <div class="msg system">Room is private. Messages vanish on tab close.</div>
           </div>
           <form class="chat-form" id="chatForm">
-            <input type="text" id="chatInput" placeholder="Send encrypted link, password, or snippet..." autocomplete="off" />
+            <input type="text" id="chatInput" placeholder="Send link, code snippet, or secret..." autocomplete="off" />
             <button type="submit" id="sendBtn" disabled>Send</button>
           </form>
         </div>
@@ -93,7 +111,6 @@
     </div>
   </main>
 
-  <script src="/static/crypto.js"></script>
   <script src="/static/webrtc.js"></script>
   <script src="/static/app.js"></script>
 </body>
