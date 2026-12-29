@@ -1,9 +1,10 @@
+import json
 import socket
-from typing import Dict
 from pathlib import Path
+from typing import Dict
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 import uvicorn
 
 app = FastAPI(title="LocalVault P2P Hub")
@@ -17,95 +18,92 @@ active_peers: Dict[str, WebSocket] = {}
 
 
 def get_local_ip() -> str:
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        s.connect(("10.255.255.255", 1))
-        ip = s.getsockname()[0]
-    except Exception:
-        ip = "127.0.0.1"
-    finally:
-        s.close()
-    return ip
+  """Detect local LAN IP address without sending external traffic."""
+  s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+  try:
+    s.connect(("10.255.255.255", 1))
+    ip = s.getsockname()[0]
+  except Exception:
+    ip = "127.0.0.1"
+  finally:
+    s.close()
+  return ip
 
 
 @app.get("/")
 async def serve_index():
-    return FileResponse(str(STATIC_DIR / "index.html"))
+  return FileResponse(str(STATIC_DIR / "index.html"))
 
 
 @app.get("/api/info")
 async def get_info():
-    ip = get_local_ip()
-    return JSONResponse({"ip": ip, "port": 8000, "url": f"http://{ip}:8000"})
+  ip = get_local_ip()
+  return JSONResponse({"ip": ip, "port": 8000, "url": f"http://{ip}:8000"})
+
+
+async def broadcast_peers_update():
+  """Send updated online device list to every connected peer."""
+  peer_list = list(active_peers.keys())
+  for pid, ws in list(active_peers.items()):
+    try:
+      await ws.send_text(
+          json.dumps({
+              "type": "peers-update",
+              "peers": [p for p in peer_list if p != pid],
+              "count": len(peer_list),
+          })
+      )
+    except Exception:
+      active_peers.pop(pid, None)
 
 
 async def broadcast_json(sender_id: str, message: str):
-    """Send text/JSON message to all other connected devices."""
-    for pid, ws in list(active_peers.items()):
-        if pid != sender_id:
-            try:
-                await ws.send_text(message)
-            except Exception:
-                active_peers.pop(pid, None)
+  """Send text/JSON message to all other connected devices."""
+  for pid, ws in list(active_peers.items()):
+    if pid != sender_id:
+      try:
+        await ws.send_text(message)
+      except Exception:
+        active_peers.pop(pid, None)
 
 
 async def broadcast_bytes(sender_id: str, data: bytes):
-    """Relay binary file chunks to all other connected devices."""
-    for pid, ws in list(active_peers.items()):
-        if pid != sender_id:
-            try:
-                await ws.send_bytes(data)
-            except Exception:
-                active_peers.pop(pid, None)
+  """Relay binary file chunks to all other connected devices."""
+  for pid, ws in list(active_peers.items()):
+    if pid != sender_id:
+      try:
+        await ws.send_bytes(data)
+      except Exception:
+        active_peers.pop(pid, None)
 
 
 @app.websocket("/ws/{peer_id}")
 async def websocket_endpoint(websocket: WebSocket, peer_id: str):
-    await websocket.accept()
-    active_peers[peer_id] = websocket
+  await websocket.accept()
+  active_peers[peer_id] = websocket
+  await broadcast_peers_update()
 
-    # Send updated peer count & list to everyone
-    peer_list = list(active_peers.keys())
-    import json
-    for pid, ws in list(active_peers.items()):
-        try:
-            await ws.send_text(json.dumps({
-                "type": "peers-update",
-                "peers": [p for p in peer_list if p != pid],
-                "count": len(peer_list)
-            }))
-        except Exception:
-            pass
-
-    try:
-        while True:
-            msg = await websocket.receive()
-            if "text" in msg and msg["text"] is not None:
-                await broadcast_json(peer_id, msg["text"])
-            elif "bytes" in msg and msg["bytes"] is not None:
-                await broadcast_bytes(peer_id, msg["bytes"])
-    except WebSocketDisconnect:
-        pass
-    finally:
-        active_peers.pop(peer_id, None)
-        peer_list = list(active_peers.keys())
-        import json
-        for pid, ws in list(active_peers.items()):
-            try:
-                await ws.send_text(json.dumps({
-                    "type": "peers-update",
-                    "peers": [p for p in peer_list if p != pid],
-                    "count": len(peer_list)
-                }))
-            except Exception:
-                pass
+  try:
+    while True:
+      msg = await websocket.receive()
+      if msg.get("type") == "websocket.disconnect":
+        break
+      if "text" in msg and msg["text"] is not None:
+        await broadcast_json(peer_id, msg["text"])
+      elif "bytes" in msg and msg["bytes"] is not None:
+        await broadcast_bytes(peer_id, msg["bytes"])
+  except (WebSocketDisconnect, RuntimeError):
+    pass
+  finally:
+    active_peers.pop(peer_id, None)
+    await broadcast_peers_update()
 
 
 if __name__ == "__main__":
-    local_ip = get_local_ip()
-    print("\n" + "=" * 54)
-    print("  LocalVault P2P Multi-Device Hub Running!")
-    print(f"  PC URL   : http://localhost:8000")
-    print(f"  LAN URL  : http://{local_ip}:8000")
-    print("=" * 54 + "\n")
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+  local_ip = get_local_ip()
+  print("\n" + "=" * 54)
+  print("  LocalVault P2P Multi-Device Hub Running!")
+  print(f"  PC URL   : http://localhost:8000")
+  print(f"  LAN URL  : http://{local_ip}:8000")
+  print("=" * 54 + "\n")
+  uvicorn.run(app, host="0.0.0.0", port=8000)
