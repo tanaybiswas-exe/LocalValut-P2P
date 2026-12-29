@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LocalVault P2P — Zero-Cloud Encrypted Drop</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <!-- Lightweight QR Code Generator (loaded locally fallback safe) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+</head>
+<body>
+  <div class="bg-grid"></div>
+  <div class="glow glow-1"></div>
+  <div class="glow glow-2"></div>
+
+  <main class="app-container">
+    <!-- Header -->
+    <header class="glass header">
+      <div class="brand">
+        <div class="radar-dot"></div>
+        <div>
+          <h1>LocalVault <span>P2P</span></h1>
+          <p class="subtitle">Zero-Cloud • E2E Encrypted • Direct WebRTC</p>
+        </div>
+      </div>
+      <div class="status-badge" id="statusBadge">
+        <span class="dot offline"></span>
+        <span id="statusText">Initializing...</span>
+      </div>
+    </header>
+
+    <div class="layout">
+      <!-- Left Panel: Connection & QR -->
+      <section class="glass panel qr-panel">
+        <h2>Connect Device</h2>
+        <p class="muted">Scan with your phone on the same Wi-Fi or Hotspot</p>
+        
+        <div class="qr-box">
+          <div id="qrcode"></div>
+        </div>
+
+        <div class="lan-url" id="lanUrl">Detecting LAN IP...</div>
+        
+        <div class="peer-box">
+          <div class="peer-row">
+            <span>Your ID:</span>
+            <code id="myPeerId">---</code>
+          </div>
+          <div class="peer-row">
+            <span>Connected Peer:</span>
+            <code id="connectedPeer">Waiting...</code>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Panel: Dropzone & Ephemeral Chat -->
+      <section class="right-col">
+        <!-- File Dropzone -->
+        <div class="glass panel">
+          <h2>Encrypted File Drop</h2>
+          <div class="dropzone" id="dropzone">
+            <input type="file" id="fileInput" hidden />
+            <div class="drop-icon">⚡</div>
+            <p><strong>Drag & drop</strong> any file here, or <span class="browse-link">browse</span></p>
+            <small>64KB chunked streaming • AES-GCM 256-bit encrypted</small>
+          </div>
+
+          <div class="progress-wrap hidden" id="progressWrap">
+            <div class="progress-info">
+              <span id="transferFileName">file.zip</span>
+              <span id="transferStats">0% • 0 MB/s</span>
+            </div>
+            <div class="progress-bar">
+              <div class="progress-fill" id="progressFill"></div>
+            </div>
+          </div>
+
+          <div class="received-files" id="receivedFiles"></div>
+        </div>
+
+        <!-- Ephemeral Chat / Clipboard -->
+        <div class="glass panel chat-panel">
+          <h2>Ephemeral Clipboard</h2>
+          <div class="chat-messages" id="chatMessages">
+            <div class="msg system">Messages vanish when you close this tab.</div>
+          </div>
+          <form class="chat-form" id="chatForm">
+            <input type="text" id="chatInput" placeholder="Send encrypted link, password, or snippet..." autocomplete="off" />
+            <button type="submit" id="sendBtn" disabled>Send</button>
+          </form>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="/static/crypto.js"></script>
+  <script src="/static/webrtc.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
