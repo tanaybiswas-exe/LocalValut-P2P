@@ -1,25 +1,47 @@
 class VaultP2P {
-  constructor(callbacks) {
+  constructor(roomCode, callbacks) {
     this.cb = callbacks;
-    this.peerId = Math.random().toString(36).substring(2, 7).toUpperCase();
+    this.roomCode = roomCode.toUpperCase();
+    this.peerId = Math.random().toString(36).substring(2, 6).toUpperCase();
+    this.deviceName = this.detectDeviceName();
     this.ws = null;
     this.incomingFile = null;
-    this.CHUNK_SIZE = 64 * 1024; // 64KB chunks
+    this.CHUNK_SIZE = 64 * 1024;
     this.isConnected = false;
+    this.shouldReconnect = true;
+  }
+
+  detectDeviceName() {
+    const ua = navigator.userAgent;
+    if (/iPhone/i.test(ua)) return "iPhone";
+    if (/iPad/i.test(ua)) return "iPad";
+    if (/Android/i.test(ua)) return "Android Phone";
+    if (/Windows/i.test(ua)) return "Windows PC";
+    if (/Macintosh/i.test(ua)) return "MacBook/Mac";
+    if (/Linux/i.test(ua)) return "Linux PC";
+    return `Device-${this.peerId}`;
+  }
+
+  disconnect() {
+    this.shouldReconnect = false;
+    if (this.ws) this.ws.close();
   }
 
   connectSignaling() {
+    this.shouldReconnect = true;
     const proto = location.protocol === "https:" ? "wss" : "ws";
-    this.ws = new WebSocket(`${proto}://${location.host}/ws/${this.peerId}`);
+    const nameParam = encodeURIComponent(this.deviceName);
+    this.ws = new WebSocket(`${proto}://${location.host}/ws/${this.roomCode}/${this.peerId}?name=${nameParam}`);
     this.ws.binaryType = "arraybuffer";
 
     this.ws.onopen = () => {
-      this.cb.onStatus("Connected to Hub (Waiting for devices...)", false);
+      this.cb.onStatus(`Room ${this.roomCode} ready (Waiting...)`, false);
     };
 
     this.ws.onclose = () => {
       this.isConnected = false;
-      this.cb.onStatus("Disconnected — Retrying...", false);
+      if (!this.shouldReconnect) return;
+      this.cb.onStatus("Reconnecting...", false);
       setTimeout(() => this.connectSignaling(), 2000);
     };
 
@@ -31,14 +53,14 @@ class VaultP2P {
           const others = msg.peers || [];
           this.isConnected = others.length > 0;
           if (this.isConnected) {
-            this.cb.onStatus(`Connected (${msg.count} devices online)`, true);
-            this.cb.onPeerChange(others.join(", "));
+            this.cb.onStatus(`Connected (${msg.count} in room)`, true);
+            this.cb.onPeerChange(others.map((p) => p.name).join(", "));
           } else {
-            this.cb.onStatus("Waiting for another device...", false);
+            this.cb.onStatus(`Room ${this.roomCode} (Waiting for peer...)`, false);
             this.cb.onPeerChange("Waiting...");
           }
         } else if (msg.type === "chat") {
-          this.cb.onChatMessage(msg.text, "peer", msg.sender);
+          this.cb.onChatMessage(msg.text, "peer", msg.senderName, !!msg.burn);
         } else if (msg.type === "file-meta") {
           this.incomingFile = {
             name: msg.name,
@@ -49,10 +71,8 @@ class VaultP2P {
             startTime: Date.now(),
           };
         } else if (msg.type === "file-end" && this.incomingFile) {
-          const blob = new Blob(this.incomingFile.chunks, {
-            type: this.incomingFile.mime,
-          });
-          this.cb.onFileReceived(this.incomingFile.name, blob);
+          const blob = new Blob(this.incomingFile.chunks, { type: this.incomingFile.mime });
+          this.cb.onFileReceived(this.incomingFile.name, this.incomingFile.mime, blob);
           this.incomingFile = null;
         }
       } else if (event.data instanceof ArrayBuffer && this.incomingFile) {
@@ -68,16 +88,23 @@ class VaultP2P {
     };
   }
 
-  async sendChat(text) {
+  sendChat(text, burn = false) {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     this.ws.send(
       JSON.stringify({
         type: "chat",
-        sender: this.peerId,
+        senderName: this.deviceName,
         text: text,
+        burn: burn,
       })
     );
-    this.cb.onChatMessage(text, "me", this.peerId);
+    this.cb.onChatMessage(text, "me", this.deviceName, burn);
+  }
+
+  async sendFiles(fileList) {
+    for (const file of fileList) {
+      await this.sendFile(file);
+    }
   }
 
   async sendFile(file) {
@@ -86,7 +113,7 @@ class VaultP2P {
     this.ws.send(
       JSON.stringify({
         type: "file-meta",
-        sender: this.peerId,
+        senderName: this.deviceName,
         name: file.name,
         size: file.size,
         mime: file.type || "application/octet-stream",
