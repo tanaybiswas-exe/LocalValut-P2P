@@ -22,13 +22,13 @@ const p2p = new VaultP2P({
     dot.className = `dot ${isOnline ? "online" : "offline"}`;
     sendBtn.disabled = !isOnline;
   },
-  onPeerChange(peerId) {
-    connectedPeerEl.textContent = peerId || "Waiting...";
+  onPeerChange(peerText) {
+    connectedPeerEl.textContent = peerText || "Waiting...";
   },
-  onChatMessage(text, sender) {
+  onChatMessage(text, sender, senderId) {
     const div = document.createElement("div");
     div.className = `msg ${sender}`;
-    div.textContent = text;
+    div.textContent = sender === "me" ? text : `[${senderId}] ${text}`;
     chatMessages.appendChild(div);
     chatMessages.scrollTop = chatMessages.scrollHeight;
   },
@@ -53,7 +53,6 @@ const p2p = new VaultP2P({
 myPeerIdEl.textContent = p2p.peerId;
 p2p.connectSignaling();
 
-// Fetch LAN IP & render QR Code
 fetch("/api/info")
   .then((r) => r.json())
   .then((info) => {
@@ -67,7 +66,6 @@ fetch("/api/info")
     }
   });
 
-// Drag & Drop File Handlers
 dropzone.addEventListener("click", () => fileInput.click());
 dropzone.addEventListener("dragover", (e) => {
   e.preventDefault();
@@ -83,7 +81,6 @@ fileInput.addEventListener("change", () => {
   if (fileInput.files.length) p2p.sendFile(fileInput.files[0]);
 });
 
-// Chat Submit
 chatForm.addEventListener("submit", (e) => {
   e.preventDefault();
   const val = chatInput.value.trim();
