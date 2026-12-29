@@ -9,22 +9,29 @@ class VaultP2P {
     this.CHUNK_SIZE = 64 * 1024;
     this.isConnected = false;
     this.shouldReconnect = true;
+    this.cancelRequested = false;
+    this.lastPeerCount = 0;
   }
 
   detectDeviceName() {
     const ua = navigator.userAgent;
     if (/iPhone/i.test(ua)) return "iPhone";
     if (/iPad/i.test(ua)) return "iPad";
-    if (/Android/i.test(ua)) return "Android Phone";
+    if (/Android/i.test(ua)) return "Android";
     if (/Windows/i.test(ua)) return "Windows PC";
-    if (/Macintosh/i.test(ua)) return "MacBook/Mac";
+    if (/Macintosh/i.test(ua)) return "Mac";
     if (/Linux/i.test(ua)) return "Linux PC";
     return `Device-${this.peerId}`;
   }
 
   disconnect() {
     this.shouldReconnect = false;
+    this.cancelRequested = true;
     if (this.ws) this.ws.close();
+  }
+
+  cancelTransfer() {
+    this.cancelRequested = true;
   }
 
   connectSignaling() {
@@ -35,7 +42,7 @@ class VaultP2P {
     this.ws.binaryType = "arraybuffer";
 
     this.ws.onopen = () => {
-      this.cb.onStatus(`Room ${this.roomCode} ready (Waiting...)`, false);
+      this.cb.onStatus(`Room ${this.roomCode} • Waiting`, false);
     };
 
     this.ws.onclose = () => {
@@ -49,15 +56,27 @@ class VaultP2P {
       if (typeof event.data === "string") {
         const msg = JSON.parse(event.data);
 
+        if (msg.type === "ping") {
+          if (this.ws.readyState === WebSocket.OPEN) {
+            this.ws.send(JSON.stringify({ type: "pong" }));
+          }
+          return;
+        }
+
         if (msg.type === "peers-update") {
           const others = msg.peers || [];
           this.isConnected = others.length > 0;
+          if (others.length > this.lastPeerCount) {
+            this.cb.onToast(`${others[others.length - 1].name} joined the room`);
+          }
+          this.lastPeerCount = others.length;
+
           if (this.isConnected) {
-            this.cb.onStatus(`Connected (${msg.count} in room)`, true);
+            this.cb.onStatus(`${msg.count} online`, true);
             this.cb.onPeerChange(others.map((p) => p.name).join(", "));
           } else {
-            this.cb.onStatus(`Room ${this.roomCode} (Waiting for peer...)`, false);
-            this.cb.onPeerChange("Waiting...");
+            this.cb.onStatus(`Room ${this.roomCode} • Waiting`, false);
+            this.cb.onPeerChange("None");
           }
         } else if (msg.type === "chat") {
           this.cb.onChatMessage(msg.text, "peer", msg.senderName, !!msg.burn);
@@ -70,10 +89,15 @@ class VaultP2P {
             chunks: [],
             startTime: Date.now(),
           };
+        } else if (msg.type === "file-cancel") {
+          this.incomingFile = null;
+          this.cb.onTransferEnd();
+          this.cb.onToast("Transfer cancelled");
         } else if (msg.type === "file-end" && this.incomingFile) {
           const blob = new Blob(this.incomingFile.chunks, { type: this.incomingFile.mime });
-          this.cb.onFileReceived(this.incomingFile.name, this.incomingFile.mime, blob);
+          this.cb.onFileReceived(this.incomingFile.name, this.incomingFile.size, this.incomingFile.mime, blob);
           this.incomingFile = null;
+          this.cb.onTransferEnd();
         }
       } else if (event.data instanceof ArrayBuffer && this.incomingFile) {
         this.incomingFile.chunks.push(event.data);
@@ -103,12 +127,17 @@ class VaultP2P {
 
   async sendFiles(fileList) {
     for (const file of fileList) {
+      if (this.cancelRequested) {
+        this.cancelRequested = false;
+        break;
+      }
       await this.sendFile(file);
     }
   }
 
   async sendFile(file) {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.cancelRequested = false;
 
     this.ws.send(
       JSON.stringify({
@@ -124,6 +153,13 @@ class VaultP2P {
     const startTime = Date.now();
 
     while (offset < file.size) {
+      if (this.cancelRequested) {
+        this.ws.send(JSON.stringify({ type: "file-cancel" }));
+        this.cb.onTransferEnd();
+        this.cb.onToast("Transfer cancelled");
+        return;
+      }
+
       const slice = file.slice(offset, offset + this.CHUNK_SIZE);
       const buf = await slice.arrayBuffer();
 
@@ -137,5 +173,7 @@ class VaultP2P {
     }
 
     this.ws.send(JSON.stringify({ type: "file-end" }));
+    this.cb.onTransferEnd();
+    this.cb.onToast(`Sent ${file.name}`);
   }
 }
