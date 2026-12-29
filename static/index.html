@@ -3,113 +3,145 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>LocalVault P2P v2 — Private Encrypted Drop</title>
+  <title>LocalVault — Direct File & Clipboard Relay</title>
+  <meta name="description" content="Private room-based file transfer and ephemeral clipboard across devices." />
+  <meta property="og:title" content="LocalVault" />
+  <meta property="og:description" content="Fast, private room-based file & clipboard relay." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2309090b'/%3E%3Cpath d='M9 12h14v8a2 2 0 0 1-2 2H11a2 2 0 0 1-2-2v-8zm3-3h8a2 2 0 0 1 2 2v1H10v-1a2 2 0 0 1 2-2z' fill='none' stroke='%23e4e4e7' stroke-width='2'/%3E%3C/svg%3E" />
   <link rel="manifest" href="/static/manifest.json" />
-  <meta name="theme-color" content="#22d3ee" />
+  <meta name="theme-color" content="#09090b" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/style.css" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 </head>
 <body>
-  <div class="bg-grid"></div>
-  <div class="glow glow-1"></div>
-  <div class="glow glow-2"></div>
+  <!-- Full-window drag overlay -->
+  <div class="drop-overlay hidden" id="dropOverlay">
+    <div class="drop-overlay-box">
+      <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 16V4m0 0L8 8m4-4 4 4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+      <p>Drop files anywhere to send</p>
+    </div>
+  </div>
 
-  <main class="app-container">
-    <header class="glass header">
+  <!-- Toast notifications -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <div class="shell">
+    <!-- Top Header -->
+    <header class="topbar">
       <div class="brand">
-        <div class="radar-dot"></div>
-        <div>
-          <h1>LocalVault <span>P2P</span></h1>
-          <p class="subtitle">Private Room • Multi-File • Ephemeral Sync</p>
+        <div class="logo-mark">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
         </div>
+        <span class="brand-name">LocalVault</span>
+        <span class="badge-subtle" id="securityBadge">Direct Relay</span>
       </div>
 
-      <div class="header-actions">
-        <div class="status-badge" id="statusBadge">
+      <div class="topbar-right">
+        <button class="icon-btn" id="soundToggle" title="Toggle notification sound" aria-label="Toggle sound">
+          <svg id="soundIconOn" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+          <svg id="soundIconOff" class="hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M11 5L6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+        </button>
+
+        <div class="conn-pill" id="statusBadge">
           <span class="dot offline"></span>
-          <span id="statusText">Initializing...</span>
+          <span id="statusText">Connecting</span>
         </div>
       </div>
     </header>
 
-    <div class="layout">
-      <!-- Left Panel: Room & QR -->
-      <section class="glass panel qr-panel">
-        <h2>Private Room</h2>
-        <div class="room-bar">
-          <input type="text" id="roomInput" maxlength="10" placeholder="ROOM PIN" />
-          <button id="joinRoomBtn">Join</button>
+    <!-- Main Grid -->
+    <div class="workspace">
+      <!-- Left Sidebar: Session & QR -->
+      <aside class="card sidebar">
+        <div class="section-head">
+          <h2>Session</h2>
+          <button class="text-btn" id="copyLinkBtn" type="button">Copy link</button>
         </div>
-        <p class="muted">Scan QR to join this exact room</p>
 
-        <div class="qr-box">
+        <div class="room-control">
+          <input type="text" id="roomInput" maxlength="10" placeholder="ROOM" aria-label="Room code" />
+          <button id="joinRoomBtn" type="button">Join</button>
+        </div>
+
+        <div class="qr-frame">
           <div id="qrcode"></div>
         </div>
+        <p class="hint">Scan from another device to join this room directly.</p>
+        <div class="url-box" id="lanUrl">Loading address...</div>
 
-        <div class="lan-url" id="lanUrl">Detecting URL...</div>
-
-        <div class="peer-box">
-          <div class="peer-row">
-            <span>This Device:</span>
-            <code id="myDeviceName">Detecting...</code>
+        <div class="meta-list">
+          <div class="meta-row">
+            <span class="meta-label">This device</span>
+            <span class="meta-val" id="myDeviceName">—</span>
           </div>
-          <div class="peer-row">
-            <span>Online Peers:</span>
-            <code id="connectedPeer">Waiting...</code>
+          <div class="meta-row">
+            <span class="meta-label">Peers online</span>
+            <span class="meta-val" id="connectedPeer">None</span>
           </div>
         </div>
-      </section>
+      </aside>
 
-      <!-- Right Panel: Dropzone & Ephemeral Chat -->
-      <section class="right-col">
-        <!-- Multi-File Dropzone -->
-        <div class="glass panel">
-          <div class="panel-top">
-            <h2>File Drop (Multi-Select)</h2>
-            <button class="chip-btn" id="syncClipboardBtn" title="Send your copied clipboard text">
-              📋 Sync Clipboard
+      <!-- Right Column: Transfer + Clipboard -->
+      <main class="main-col">
+        <!-- File Transfer Card -->
+        <section class="card">
+          <div class="section-head">
+            <h2>File Transfer</h2>
+            <button class="secondary-btn" id="syncClipboardBtn" type="button">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              Sync clipboard
             </button>
           </div>
+
           <div class="dropzone" id="dropzone">
             <input type="file" id="fileInput" multiple hidden />
-            <div class="drop-icon">⚡</div>
-            <p><strong>Drag & drop</strong> one or more files, or <span class="browse-link">browse</span></p>
-            <small>64KB chunked streaming • Instant image previews</small>
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <p class="drop-title">Drop files here or <span>browse</span></p>
+            <p class="drop-sub">Multiple files supported • 64 KB chunks • No cloud storage</p>
           </div>
 
-          <div class="progress-wrap hidden" id="progressWrap">
-            <div class="progress-info">
-              <span id="transferFileName">file.zip</span>
-              <span id="transferStats">0% • 0 MB/s</span>
+          <!-- Active Transfer Progress -->
+          <div class="transfer-bar hidden" id="progressWrap">
+            <div class="transfer-top">
+              <span class="file-name" id="transferFileName">file.zip</span>
+              <div class="transfer-actions">
+                <span class="mono-stat" id="transferStats">0% • 0 MB/s</span>
+                <button class="cancel-btn" id="cancelTransferBtn" title="Cancel transfer" type="button">✕</button>
+              </div>
             </div>
-            <div class="progress-bar">
+            <div class="progress-track">
               <div class="progress-fill" id="progressFill"></div>
             </div>
           </div>
 
-          <div class="received-files" id="receivedFiles"></div>
-        </div>
+          <div class="file-list" id="receivedFiles"></div>
+        </section>
 
-        <!-- Ephemeral Chat -->
-        <div class="glass panel chat-panel">
-          <div class="panel-top">
-            <h2>Ephemeral Clipboard</h2>
-            <label class="burn-toggle" title="Receiver message vanishes 5s after viewing/copying">
+        <!-- Ephemeral Messages -->
+        <section class="card chat-card">
+          <div class="section-head">
+            <h2>Ephemeral Notes</h2>
+            <label class="switch-label" title="Message disappears 5 seconds after viewing">
               <input type="checkbox" id="burnToggle" />
-              <span>🔥 Burn (5s)</span>
+              <span>Auto-burn (5s)</span>
             </label>
           </div>
-          <div class="chat-messages" id="chatMessages">
-            <div class="msg system">Room is private. Messages vanish on tab close.</div>
+
+          <div class="chat-feed" id="chatMessages">
+            <div class="msg-empty">Notes stay only in memory and clear when this tab closes.</div>
           </div>
-          <form class="chat-form" id="chatForm">
-            <input type="text" id="chatInput" placeholder="Send link, code snippet, or secret..." autocomplete="off" />
+
+          <form class="composer" id="chatForm">
+            <input type="text" id="chatInput" placeholder="Write a note, link, or snippet..." autocomplete="off" />
             <button type="submit" id="sendBtn" disabled>Send</button>
           </form>
-        </div>
-      </section>
+        </section>
+      </main>
     </div>
-  </main>
+  </div>
 
   <script src="/static/webrtc.js"></script>
   <script src="/static/app.js"></script>
