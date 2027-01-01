@@ -1,7 +1,7 @@
 class VaultP2P {
   constructor(roomCode, callbacks) {
     this.cb = callbacks;
-    this.roomCode = roomCode.toUpperCase();
+    this.roomCode = roomCode.toUpperCase().trim();
     this.peerId = Math.random().toString(36).substring(2, 6).toUpperCase();
     this.deviceName = this.detectDeviceName();
     this.ws = null;
@@ -27,7 +27,11 @@ class VaultP2P {
   disconnect() {
     this.shouldReconnect = false;
     this.cancelRequested = true;
-    if (this.ws) this.ws.close();
+    if (this.ws) {
+      this.ws.onclose = null;
+      this.ws.close();
+      this.ws = null;
+    }
   }
 
   cancelTransfer() {
@@ -38,42 +42,57 @@ class VaultP2P {
     this.shouldReconnect = true;
     const proto = location.protocol === "https:" ? "wss" : "ws";
     const nameParam = encodeURIComponent(this.deviceName);
-    this.ws = new WebSocket(`${proto}://${location.host}/ws/${this.roomCode}/${this.peerId}?name=${nameParam}`);
+    const wsUrl = `${proto}://${location.host}/ws/${encodeURIComponent(this.roomCode)}/${this.peerId}?name=${nameParam}`;
+
+    this.ws = new WebSocket(wsUrl);
     this.ws.binaryType = "arraybuffer";
 
     this.ws.onopen = () => {
       this.cb.onStatus(`Room ${this.roomCode} • Waiting`, false);
     };
 
+    this.ws.onerror = () => {
+      this.cb.onStatus("Connection error", false);
+    };
+
     this.ws.onclose = () => {
       this.isConnected = false;
       if (!this.shouldReconnect) return;
       this.cb.onStatus("Reconnecting...", false);
-      setTimeout(() => this.connectSignaling(), 2000);
+      setTimeout(() => {
+        if (this.shouldReconnect) this.connectSignaling();
+      }, 2000);
     };
 
     this.ws.onmessage = async (event) => {
       if (typeof event.data === "string") {
-        const msg = JSON.parse(event.data);
+        let msg;
+        try {
+          msg = JSON.parse(event.data);
+        } catch {
+          return;
+        }
 
         if (msg.type === "ping") {
-          if (this.ws.readyState === WebSocket.OPEN) {
+          if (this.ws && this.ws.readyState === WebSocket.OPEN) {
             this.ws.send(JSON.stringify({ type: "pong" }));
           }
           return;
         }
 
         if (msg.type === "peers-update") {
-          const others = msg.peers || [];
+          const others = Array.isArray(msg.peers) ? msg.peers : [];
+          const count = Number(msg.count || others.length + 1);
           this.isConnected = others.length > 0;
-          if (others.length > this.lastPeerCount) {
-            this.cb.onToast(`${others[others.length - 1].name} joined the room`);
+
+          if (others.length > this.lastPeerCount && others.length > 0) {
+            this.cb.onToast(`${others[others.length - 1].name} joined`);
           }
           this.lastPeerCount = others.length;
 
           this.cb.onPeersList(others);
           if (this.isConnected) {
-            this.cb.onStatus(`${msg.count} online`, true);
+            this.cb.onStatus(`Connected (${count} online)`, true);
             this.cb.onPeerChange(others.map((p) => p.name).join(", "));
           } else {
             this.cb.onStatus(`Room ${this.roomCode} • Waiting`, false);
@@ -114,7 +133,10 @@ class VaultP2P {
   }
 
   sendChat(text, burn = false, targetId = "all") {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      this.cb.onToast("Not connected to server");
+      return;
+    }
     this.ws.send(
       JSON.stringify({
         type: "chat",
@@ -138,7 +160,10 @@ class VaultP2P {
   }
 
   async sendFile(file, targetId = "all") {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      this.cb.onToast("Not connected to server");
+      return;
+    }
     this.cancelRequested = false;
 
     this.ws.send(
