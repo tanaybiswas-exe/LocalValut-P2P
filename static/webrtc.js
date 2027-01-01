@@ -71,6 +71,7 @@ class VaultP2P {
           }
           this.lastPeerCount = others.length;
 
+          this.cb.onPeersList(others);
           if (this.isConnected) {
             this.cb.onStatus(`${msg.count} online`, true);
             this.cb.onPeerChange(others.map((p) => p.name).join(", "));
@@ -112,7 +113,7 @@ class VaultP2P {
     };
   }
 
-  sendChat(text, burn = false) {
+  sendChat(text, burn = false, targetId = "all") {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     this.ws.send(
       JSON.stringify({
@@ -120,22 +121,23 @@ class VaultP2P {
         senderName: this.deviceName,
         text: text,
         burn: burn,
+        targetId: targetId,
       })
     );
     this.cb.onChatMessage(text, "me", this.deviceName, burn);
   }
 
-  async sendFiles(fileList) {
+  async sendFiles(fileList, targetId = "all") {
     for (const file of fileList) {
       if (this.cancelRequested) {
         this.cancelRequested = false;
         break;
       }
-      await this.sendFile(file);
+      await this.sendFile(file, targetId);
     }
   }
 
-  async sendFile(file) {
+  async sendFile(file, targetId = "all") {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     this.cancelRequested = false;
 
@@ -146,6 +148,7 @@ class VaultP2P {
         name: file.name,
         size: file.size,
         mime: file.type || "application/octet-stream",
+        targetId: targetId,
       })
     );
 
