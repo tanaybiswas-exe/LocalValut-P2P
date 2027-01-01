@@ -3,7 +3,7 @@ import json
 import os
 import socket
 from pathlib import Path
-from typing import Dict
+from typing import Dict, Optional
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -17,6 +17,8 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 # rooms[room_code][peer_id] = {"ws": WebSocket, "name": str}
 rooms: Dict[str, Dict[str, dict]] = {}
+# active_binary_target[room_code][sender_id] = target_peer_id or None (all)
+active_binary_target: Dict[str, Dict[str, Optional[str]]] = {}
 
 
 def get_local_ip() -> str:
@@ -61,9 +63,18 @@ async def broadcast_peers_update(room: str):
             peer_map.pop(pid, None)
 
 
-async def broadcast_json(room: str, sender_id: str, message: str):
+async def send_json(room: str, sender_id: str, message: str, target_id: Optional[str] = None):
     if room not in rooms:
         return
+    if target_id and target_id != "all":
+        target = rooms[room].get(target_id)
+        if target:
+            try:
+                await target["ws"].send_text(message)
+            except Exception:
+                rooms[room].pop(target_id, None)
+        return
+
     for pid, info in list(rooms[room].items()):
         if pid != sender_id:
             try:
@@ -72,9 +83,18 @@ async def broadcast_json(room: str, sender_id: str, message: str):
                 rooms[room].pop(pid, None)
 
 
-async def broadcast_bytes(room: str, sender_id: str, data: bytes):
+async def send_bytes(room: str, sender_id: str, data: bytes, target_id: Optional[str] = None):
     if room not in rooms:
         return
+    if target_id and target_id != "all":
+        target = rooms[room].get(target_id)
+        if target:
+            try:
+                await target["ws"].send_bytes(data)
+            except Exception:
+                rooms[room].pop(target_id, None)
+        return
+
     for pid, info in list(rooms[room].items()):
         if pid != sender_id:
             try:
@@ -84,7 +104,6 @@ async def broadcast_bytes(room: str, sender_id: str, data: bytes):
 
 
 async def heartbeat_loop(websocket: WebSocket):
-    """Keep connection alive and clean up ghost peers."""
     try:
         while True:
             await asyncio.sleep(15)
@@ -98,7 +117,9 @@ async def websocket_endpoint(websocket: WebSocket, room: str, peer_id: str, name
     await websocket.accept()
     room = room.upper().strip() or "DEFAULT"
     rooms.setdefault(room, {})
+    active_binary_target.setdefault(room, {})
     rooms[room][peer_id] = {"ws": websocket, "name": name}
+    active_binary_target[room][peer_id] = None
     await broadcast_peers_update(room)
 
     ping_task = asyncio.create_task(heartbeat_loop(websocket))
@@ -112,17 +133,27 @@ async def websocket_endpoint(websocket: WebSocket, room: str, peer_id: str, name
                 data = json.loads(msg["text"])
                 if data.get("type") == "pong":
                     continue
-                await broadcast_json(room, peer_id, msg["text"])
+                target_id = data.get("targetId")
+                if data.get("type") == "file-meta":
+                    active_binary_target[room][peer_id] = target_id
+                elif data.get("type") in ("file-end", "file-cancel"):
+                    await send_json(room, peer_id, msg["text"], active_binary_target[room].get(peer_id))
+                    active_binary_target[room][peer_id] = None
+                    continue
+                await send_json(room, peer_id, msg["text"], target_id)
             elif "bytes" in msg and msg["bytes"] is not None:
-                await broadcast_bytes(room, peer_id, msg["bytes"])
+                await send_bytes(room, peer_id, msg["bytes"], active_binary_target[room].get(peer_id))
     except (WebSocketDisconnect, RuntimeError):
         pass
     finally:
         ping_task.cancel()
+        if room in active_binary_target:
+            active_binary_target[room].pop(peer_id, None)
         if room in rooms:
             rooms[room].pop(peer_id, None)
             if not rooms[room]:
                 rooms.pop(room, None)
+                active_binary_target.pop(room, None)
             else:
                 await broadcast_peers_update(room)
 
