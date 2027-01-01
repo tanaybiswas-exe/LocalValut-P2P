@@ -5,8 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LocalVault — Direct File & Clipboard Relay</title>
   <meta name="description" content="Private room-based file transfer and ephemeral clipboard across devices." />
-  <meta property="og:title" content="LocalVault" />
-  <meta property="og:description" content="Fast, private room-based file & clipboard relay." />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2309090b'/%3E%3Cpath d='M9 12h14v8a2 2 0 0 1-2 2H11a2 2 0 0 1-2-2v-8zm3-3h8a2 2 0 0 1 2 2v1H10v-1a2 2 0 0 1 2-2z' fill='none' stroke='%23e4e4e7' stroke-width='2'/%3E%3C/svg%3E" />
   <link rel="manifest" href="/static/manifest.json" />
   <meta name="theme-color" content="#09090b" />
@@ -15,6 +13,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/style.css" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 </head>
 <body>
   <!-- Full-window drag overlay -->
@@ -25,11 +24,22 @@
     </div>
   </div>
 
+  <!-- In-App QR Scanner Modal -->
+  <div class="modal-backdrop hidden" id="scannerModal">
+    <div class="modal-card">
+      <div class="section-head">
+        <h2>Scan Room QR</h2>
+        <button class="cancel-btn" id="closeScannerBtn" type="button">✕</button>
+      </div>
+      <div id="qrReader"></div>
+      <p class="hint" style="margin-top:10px;margin-bottom:0;">Point your camera at a LocalVault QR code.</p>
+    </div>
+  </div>
+
   <!-- Toast notifications -->
   <div class="toast-container" id="toastContainer"></div>
 
   <div class="shell">
-    <!-- Top Header -->
     <header class="topbar">
       <div class="brand">
         <div class="logo-mark">
@@ -40,6 +50,11 @@
       </div>
 
       <div class="topbar-right">
+        <button class="secondary-btn" id="scanQrBtn" type="button">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
+          Scan QR
+        </button>
+
         <button class="icon-btn" id="soundToggle" title="Toggle notification sound" aria-label="Toggle sound">
           <svg id="soundIconOn" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
           <svg id="soundIconOff" class="hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M11 5L6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
@@ -52,9 +67,8 @@
       </div>
     </header>
 
-    <!-- Main Grid -->
     <div class="workspace">
-      <!-- Left Sidebar: Session & QR -->
+      <!-- Sidebar -->
       <aside class="card sidebar">
         <div class="section-head">
           <h2>Session</h2>
@@ -82,11 +96,18 @@
             <span class="meta-val" id="connectedPeer">None</span>
           </div>
         </div>
+
+        <!-- Targeted Device Picker -->
+        <div class="target-section">
+          <span class="meta-label">Send to:</span>
+          <div class="target-chips" id="targetChips">
+            <button class="target-chip active" data-id="all" type="button">Everyone</button>
+          </div>
+        </div>
       </aside>
 
-      <!-- Right Column: Transfer + Clipboard -->
+      <!-- Main Column -->
       <main class="main-col">
-        <!-- File Transfer Card -->
         <section class="card">
           <div class="section-head">
             <h2>File Transfer</h2>
@@ -100,10 +121,9 @@
             <input type="file" id="fileInput" multiple hidden />
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
             <p class="drop-title">Drop files here or <span>browse</span></p>
-            <p class="drop-sub">Multiple files supported • 64 KB chunks • No cloud storage</p>
+            <p class="drop-sub">Multiple files • Targeted drop • No cloud storage</p>
           </div>
 
-          <!-- Active Transfer Progress -->
           <div class="transfer-bar hidden" id="progressWrap">
             <div class="transfer-top">
               <span class="file-name" id="transferFileName">file.zip</span>
@@ -120,7 +140,7 @@
           <div class="file-list" id="receivedFiles"></div>
         </section>
 
-        <!-- Ephemeral Messages -->
+        <!-- Ephemeral Notes -->
         <section class="card chat-card">
           <div class="section-head">
             <h2>Ephemeral Notes</h2>
@@ -131,11 +151,11 @@
           </div>
 
           <div class="chat-feed" id="chatMessages">
-            <div class="msg-empty">Notes stay only in memory and clear when this tab closes.</div>
+            <div class="msg-empty">Paste notes, links, or code snippets. Auto-highlights code blocks.</div>
           </div>
 
           <form class="composer" id="chatForm">
-            <input type="text" id="chatInput" placeholder="Write a note, link, or snippet..." autocomplete="off" />
+            <textarea id="chatInput" rows="1" placeholder="Write a note, link, or paste code..." autocomplete="off"></textarea>
             <button type="submit" id="sendBtn" disabled>Send</button>
           </form>
         </section>
